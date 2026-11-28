@@ -5,8 +5,6 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
-      - key: HEADLESS_BROWSER
-        value: "false"
       - key: USE_CURL_CFFI
         value: "true"
       - key: CURL_IMPERSONATE

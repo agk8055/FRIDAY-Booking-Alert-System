@@ -62,7 +62,7 @@ class CheckResult:
 
 class BMSChecker:
     _DEFAULT_IMPERSONATE = "chrome152"
-    _IMPERSONATE_POOL = ("chrome152", "safari180", "firefox135", "chrome146", "chrome136")
+    _IMPERSONATE_POOL = ("chrome152", "chrome151", "chrome150", "chrome146", "chrome136")
     _CURL_HEADERS = {
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
         "Accept-Language": "en-US,en;q=0.9",
@@ -139,7 +139,12 @@ class BMSChecker:
             return
         try:
             ua = driver.execute_script("return navigator.userAgent;")
-            if isinstance(ua, str) and ua.strip():
+            if (
+                isinstance(ua, str)
+                and ua.strip()
+                and "chrome/" in ua.lower()
+                and self._current_impersonate().lower().startswith("chrome")
+            ):
                 self._synced_user_agent = ua.strip()
         except Exception as e:
             logger.debug(f"Could not sync User-Agent from Chrome to curl_cffi: {e}")

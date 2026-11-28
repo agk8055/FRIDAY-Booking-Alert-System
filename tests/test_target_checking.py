@@ -408,7 +408,7 @@ class TestCurlCffiFallbackAndCookies(unittest.TestCase):
             self.assertEqual(checker._synced_user_agent, "")
             checker._get_curl_session()
             mock_session_cls.assert_called_with(
-                impersonate="safari180",
+                impersonate="chrome151",
                 proxies={"http": "http://user:pass@1.2.3.4:8080", "https": "http://user:pass@1.2.3.4:8080"},
             )
 
@@ -417,7 +417,7 @@ class TestCurlCffiFallbackAndCookies(unittest.TestCase):
             checker = BMSChecker(headless=True)
         mock_session = MagicMock()
         mock_driver = MagicMock()
-        mock_driver.execute_script.return_value = "Mozilla/5.0 CustomChrome/136.0.0.0"
+        mock_driver.execute_script.return_value = "Mozilla/5.0 Chrome/136.0.0.0 Safari/537.36"
         mock_driver.get_cookies.return_value = [
             {"name": "cf_clearance", "value": "tok", "domain": ".bookmyshow.com", "path": "/"}
         ]
@@ -426,7 +426,21 @@ class TestCurlCffiFallbackAndCookies(unittest.TestCase):
             checker._sync_cookies_from_driver(mock_driver)
 
         headers = checker._get_curl_headers()
-        self.assertEqual(headers.get("User-Agent"), "Mozilla/5.0 CustomChrome/136.0.0.0")
+        self.assertEqual(headers.get("User-Agent"), "Mozilla/5.0 Chrome/136.0.0.0 Safari/537.36")
+
+    def test_sync_cookies_ignores_non_chrome_user_agent_and_non_chrome_profile(self):
+        with patch.dict("os.environ", {"USE_CURL_CFFI": "true", "CURL_IMPERSONATE": "safari180"}):
+            checker = BMSChecker(headless=True)
+            mock_session = MagicMock()
+            mock_driver = MagicMock()
+            mock_driver.execute_script.return_value = "Mozilla/5.0 Chrome/136.0.0.0 Safari/537.36"
+            mock_driver.get_cookies.return_value = []
+
+            with patch.object(checker, "_get_curl_session", return_value=mock_session):
+                checker._sync_cookies_from_driver(mock_driver)
+
+            self.assertEqual(checker._synced_user_agent, "")
+            self.assertNotIn("User-Agent", checker._get_curl_headers())
 
     def test_selenium_falls_back_to_dom_links_when_venue_api_queries_empty(self):
         checker = BMSChecker(headless=True)
@@ -509,6 +523,25 @@ class TestCurlCffiFallbackAndCookies(unittest.TestCase):
             mock_uc.Chrome.return_value = mock_uc_driver
             checker.create_driver()
             self.assertFalse(mock_uc.Chrome.call_args.kwargs.get("headless"))
+
+    def test_dynamic_headless_detection_without_env_var(self):
+        import config as cfg
+
+        with patch.dict("os.environ", {}, clear=True):
+            with patch.object(cfg.sys, "platform", "win32"):
+                self.assertFalse(cfg._default_headless())
+            with patch.object(cfg.sys, "platform", "darwin"):
+                self.assertFalse(cfg._default_headless())
+            with patch.object(cfg.sys, "platform", "linux"):
+                self.assertTrue(cfg._default_headless())
+
+        with patch.dict("os.environ", {"DISPLAY": ":99"}, clear=True), \
+             patch.object(cfg.sys, "platform", "linux"):
+            self.assertFalse(cfg._default_headless())
+
+        with patch.dict("os.environ", {"HEADLESS_BROWSER": "true"}, clear=True), \
+             patch.object(cfg.sys, "platform", "win32"):
+            self.assertTrue(cfg._default_headless())
 
 
 if __name__ == "__main__":

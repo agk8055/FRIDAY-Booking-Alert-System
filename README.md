@@ -194,7 +194,7 @@ docker run -d \
    ```bash
    cp .env.example .env
    ```
-   Edit `.env` to set `HEADLESS_BROWSER=true`, disable desktop alerts (`SOUND_ALERT=false`, `WINDOWS_TOAST=false`, `OPEN_BROWSER_ON_OPEN=false`), configure Telegram/Discord/Email/Webhook alerts, and optionally set `DASHBOARD_HOST=0.0.0.0`, `DASHBOARD_PORT=8765`, `DASHBOARD_USERNAME`, and `DASHBOARD_PASSWORD`.
+   Edit `.env` to disable desktop alerts (`SOUND_ALERT=false`, `WINDOWS_TOAST=false`, `OPEN_BROWSER_ON_OPEN=false`), configure Telegram/Discord/Email/Webhook alerts, and optionally set `DASHBOARD_HOST=0.0.0.0`, `DASHBOARD_PORT=8765`, `DASHBOARD_USERNAME`, and `DASHBOARD_PASSWORD`. (Chrome headless mode is auto-detected based on whether a display is available.)
 
 3. **Run FRIDAY:**
    ```bash

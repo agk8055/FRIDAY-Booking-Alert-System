@@ -2,6 +2,7 @@ import json
 import os
 import re
 import shutil
+import sys
 import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -243,6 +244,20 @@ def load_targets_from_file_or_env() -> List[TargetItem]:
     return targets
 
 
+def _default_headless() -> bool:
+    """Determines whether Chrome should run headless dynamically based on display availability."""
+    env_val = os.getenv("HEADLESS_BROWSER", "").strip().lower()
+    if env_val in ("true", "1", "yes", "on"):
+        return True
+    if env_val in ("false", "0", "no", "off"):
+        return False
+    # Windows and macOS have native desktop displays; headed Chrome avoids 403/Cloudflare blocks.
+    if sys.platform in ("win32", "darwin"):
+        return False
+    # Linux/containers use headed Chrome when a display (e.g. Xvfb DISPLAY=:99) is present.
+    return not bool(os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))
+
+
 @dataclass
 class Config:
     targets: List[TargetItem] = field(default_factory=load_targets_from_file_or_env)
@@ -250,8 +265,8 @@ class Config:
     # Check frequency in seconds (default: 60s)
     check_interval: int = int(os.getenv("CHECK_INTERVAL_SECONDS", "60"))
     
-    # Run browser headless (silent in background)
-    headless: bool = os.getenv("HEADLESS_BROWSER", "true").lower() == "true"
+    # Dynamically run headed when a display is available (or headless when none exists)
+    headless: bool = field(default_factory=_default_headless)
     
     # Alert Channels Toggle
     sound_alert: bool = os.getenv("SOUND_ALERT", "true").lower() == "true"
