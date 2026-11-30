@@ -101,7 +101,7 @@ def print_banner(targets: List[TargetItem]):
         print(f"  {idx}. [{t.slug or 'Direct URL'}]{city_info}{date_info}{th_info}")
         print(f"     🔗 {t.url}")
     print("-" * 68)
-    print(f"⚡ Primary Engine: curl_cffi (Fast TLS) | 🛡️ Fallback: Headless Chrome")
+    print(f"⚡ Primary Engine: BMS Internal API + curl_cffi | 🛡️ Fallback: HTML / Headless Chrome")
     print(f"⏱️ Check Interval: {config.check_interval}s | 🔄 Browser Recycling: every {config.recycle_browser_cycles} cycles")
     print(f"🌱 Eco Priority: {'ON' if config.eco_priority else 'OFF'} | 🌙 Adaptive Polling: {'ON' if config.adaptive_polling else 'OFF'}")
     print(f"🔊 Audio: {'ON' if config.sound_alert else 'OFF'} | 💻 Toast: {'ON' if config.windows_toast else 'OFF'} | 🌐 Auto-Browser: {'ON' if config.open_browser_on_open else 'OFF'}")

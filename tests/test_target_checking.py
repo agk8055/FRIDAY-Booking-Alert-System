@@ -91,7 +91,7 @@ class TestTheatreTargetParsing(unittest.TestCase):
 
 class TestTheatreFirstChecking(unittest.TestCase):
     def setUp(self):
-        with patch.dict("os.environ", {"USE_CURL_CFFI": "true"}):
+        with patch.dict("os.environ", {"USE_CURL_CFFI": "true", "USE_BMS_API": "false"}):
             self.checker = BMSChecker(headless=True)
         self.theatre_url = (
             "https://in.bookmyshow.com/cinemas/KOCH/"
@@ -334,7 +334,7 @@ class TestTheatreFirstChecking(unittest.TestCase):
 
 class TestCurlCffiFallbackAndCookies(unittest.TestCase):
     def test_sync_cookies_from_driver_and_cooldown(self):
-        with patch.dict("os.environ", {"USE_CURL_CFFI": "true"}):
+        with patch.dict("os.environ", {"USE_CURL_CFFI": "true", "USE_BMS_API": "false"}):
             checker = BMSChecker(headless=True)
         target = TargetItem(url="https://in.bookmyshow.com/movies/coimbatore/dune-part-three/ET00491771")
 
@@ -365,7 +365,7 @@ class TestCurlCffiFallbackAndCookies(unittest.TestCase):
             self.assertEqual(checker._curl_cooldown_remaining, 9)
 
     def test_use_curl_cffi_false_skips_curl(self):
-        with patch.dict("os.environ", {"USE_CURL_CFFI": "false"}):
+        with patch.dict("os.environ", {"USE_CURL_CFFI": "false", "USE_BMS_API": "false"}):
             checker = BMSChecker(headless=True)
         target = TargetItem(url="https://in.bookmyshow.com/movies/coimbatore/dune-part-three/ET00491771")
         mock_driver = MagicMock()

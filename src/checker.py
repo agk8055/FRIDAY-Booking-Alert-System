@@ -7,6 +7,7 @@ import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional
+import requests
 from bs4 import BeautifulSoup
 from selenium import webdriver
 from selenium.webdriver.chrome.options import Options
@@ -41,8 +42,22 @@ except ImportError:
 
 try:
     from .config import TargetItem, TheatreTarget, config
+    from .bms_api import (
+        BMS_API_URL,
+        build_api_headers,
+        build_api_params,
+        parse_api_payload,
+        resolve_bms_region,
+    )
 except ImportError:
     from config import TargetItem, TheatreTarget, config
+    from bms_api import (
+        BMS_API_URL,
+        build_api_headers,
+        build_api_params,
+        parse_api_payload,
+        resolve_bms_region,
+    )
 
 logger = logging.getLogger("BMSMonitor")
 
@@ -91,6 +106,8 @@ class BMSChecker:
         self._curl_consecutive_failures: int = 0
         self._curl_cooldown_remaining: int = 0
         self._curl_enabled: bool = os.getenv("USE_CURL_CFFI", "true").strip().lower() in ("1", "true", "yes", "on")
+        self._api_enabled: bool = os.getenv("USE_BMS_API", "true").strip().lower() in ("1", "true", "yes", "on")
+        self._api_profile_idx: int = 0
         self._synced_user_agent: str = ""
         self._impersonate_idx: int = 0
         self._proxy_url: str = os.getenv("PROXY_URL", "").strip()
@@ -796,13 +813,224 @@ class BMSChecker:
         driver.set_page_load_timeout(20)
         return driver
 
+    def _get_api_session(self):
+        if CURL_CFFI_AVAILABLE:
+            session = self._get_curl_session()
+            if session is not None:
+                return session
+        return requests
+
+    def _fetch_api_payload(
+        self,
+        session,
+        event_code: str,
+        date_code: str,
+        region: tuple[str, str, str, str, str],
+    ) -> Optional[dict]:
+        region_code, region_slug, lat, lon, geohash = region
+        params = build_api_params(event_code, date_code, region_code, lat, lon)
+
+        for attempt in range(2):
+            headers = build_api_headers(
+                event_code=event_code,
+                region_code=region_code,
+                region_slug=region_slug,
+                lat=lat,
+                lon=lon,
+                geohash=geohash,
+                profile_idx=self._api_profile_idx + attempt,
+            )
+            try:
+                resp = session.get(BMS_API_URL, headers=headers, params=params, timeout=10)
+            except Exception as exc:
+                logger.debug(f"BMS API request failed for {event_code}: {exc}")
+                return None
+
+            status = getattr(resp, "status_code", 0)
+            if status in (403, 429) and attempt == 0:
+                self._api_profile_idx = (self._api_profile_idx + 1) % 2
+                continue
+            if status != 200:
+                logger.debug(f"BMS API returned HTTP {status} for {event_code}")
+                return None
+
+            try:
+                payload = resp.json()
+            except Exception:
+                return None
+            if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+                return payload
+            return None
+
+        return None
+
+    @staticmethod
+    def _match_api_venue(th_target: TheatreTarget, venue_code: str, venue_name: str) -> bool:
+        if th_target.code and venue_code and th_target.code.upper() == venue_code.upper():
+            return True
+        vname_lower = venue_name.lower()
+        if th_target.slug:
+            slug_words = th_target.slug.replace("-", " ").strip()
+            if slug_words and slug_words in vname_lower:
+                return True
+        if th_target.name and th_target.name.lower() in vname_lower:
+            return True
+        return False
+
+    def _check_movie_api(self, target: TargetItem, session) -> Optional[CheckResult]:
+        if not target.event_code:
+            return None
+
+        region = resolve_bms_region(target.city, session=session)
+        if region is None:
+            logger.debug(f"BMS API: unmapped city {target.city!r}; falling back.")
+            return None
+
+        payload = self._fetch_api_payload(session, target.event_code, target.target_date, region)
+        if payload is None:
+            return None
+
+        parsed = parse_api_payload(payload)
+        if parsed.event_code and parsed.event_code.upper() != target.event_code.upper():
+            logger.debug(
+                f"BMS API: eventCode mismatch (requested {target.event_code}, got {parsed.event_code}); falling back."
+            )
+            return None
+
+        venues_by_code: dict[str, tuple[str, list]] = {}
+        for v in parsed.venues:
+            key = v.venue_code or v.venue_name
+            venues_by_code.setdefault(key, (v.venue_name, []))[1].extend(v.showtimes)
+
+        movie_name = parsed.movie_name
+        variant_codes = [c for c in parsed.variant_event_codes if c.upper() != target.event_code.upper()]
+        for var_code in variant_codes[:5]:
+            var_payload = self._fetch_api_payload(session, var_code, target.target_date, region)
+            if var_payload is None:
+                continue
+            var_parsed = parse_api_payload(var_payload)
+            if var_parsed.event_code and var_parsed.event_code.upper() != var_code.upper():
+                continue
+            if not movie_name and var_parsed.movie_name:
+                movie_name = var_parsed.movie_name
+            for v in var_parsed.venues:
+                key = v.venue_code or v.venue_name
+                venues_by_code.setdefault(key, (v.venue_name, []))[1].extend(v.showtimes)
+
+        movie_name = movie_name or self._derive_movie_name(target)
+        city_name = target.city or region[1].replace("-", " ").title()
+        region_slug = region[1]
+        date_suffix = f"/{target.target_date}" if target.target_date else ""
+        booking_url = f"https://in.bookmyshow.com/movies/{region_slug}/buytickets/{target.event_code}{date_suffix}"
+
+        theatres_found: List[str] = []
+        matched_theatres: List[str] = []
+
+        for vkey, (vname, showtimes) in venues_by_code.items():
+            if target.target_date:
+                date_matched = [
+                    s for s in showtimes
+                    if (s.date_code == target.target_date)
+                    or (not s.date_code and parsed.response_date_code == target.target_date)
+                ]
+                if not date_matched:
+                    continue
+
+            vcode = vkey if vkey != vname else ""
+            label_found = f"{vname} ({vcode})" if vcode else vname
+            if label_found not in theatres_found:
+                theatres_found.append(label_found)
+
+            for th_target in target.target_theatres:
+                if self._match_api_venue(th_target, vcode, vname):
+                    label_match = f"{th_target.name} [{th_target.code or vcode}]"
+                    if label_match not in matched_theatres:
+                        matched_theatres.append(label_match)
+
+        details = {
+            "movie_name": movie_name,
+            "city": city_name,
+            "event_code": target.event_code,
+            "target_date": target.target_date,
+            "language_format": parsed.language_format,
+            "matched_theatres": matched_theatres,
+            "engine": "bms_api",
+        }
+
+        if target.target_theatres:
+            if matched_theatres:
+                return CheckResult(
+                    is_open=True,
+                    movie_name=movie_name,
+                    city=city_name,
+                    status_text=f"🎟️ BOOKINGS OPEN in {city_name} at target theatre: {', '.join(matched_theatres)}! [⚡ bms_api]",
+                    booking_url=booking_url,
+                    theatres_found=theatres_found,
+                    matched_theatres=matched_theatres,
+                    details=details,
+                )
+            date_note = f" for {target.target_date}" if target.target_date else ""
+            listed = ", ".join(theatres_found[:3]) if theatres_found else "none yet"
+            return CheckResult(
+                is_open=False,
+                movie_name=movie_name,
+                city=city_name,
+                status_text=(
+                    f"Booking not open yet at {target.theatres_display} in {city_name}{date_note} "
+                    f"(currently listed: {listed}) [⚡ bms_api]"
+                ),
+                booking_url=target.url,
+                theatres_found=theatres_found,
+                matched_theatres=[],
+                details=details,
+            )
+
+        if theatres_found:
+            return CheckResult(
+                is_open=True,
+                movie_name=movie_name,
+                city=city_name,
+                status_text=f"🎟️ BOOKINGS OPEN in {city_name}! ({len(theatres_found)} theatre(s) listed) [⚡ bms_api]",
+                booking_url=booking_url,
+                theatres_found=theatres_found,
+                matched_theatres=[],
+                details=details,
+            )
+
+        date_note = f" for {target.target_date}" if target.target_date else ""
+        return CheckResult(
+            is_open=False,
+            movie_name=movie_name,
+            city=city_name,
+            status_text=f"Bookings NOT open yet in {city_name}{date_note} [⚡ bms_api]",
+            booking_url=target.url,
+            theatres_found=[],
+            matched_theatres=[],
+            details=details,
+        )
+
     def check_target(
         self,
         target: TargetItem,
         driver: Optional[webdriver.Chrome] = None,
         driver_factory: Optional[Callable[[], webdriver.Chrome]] = None
     ) -> CheckResult:
-        """Inspects a specific BookMyShow Target URL using curl_cffi first, with seamless Chrome fallback."""
+        """Inspects a specific BookMyShow Target URL using BMS API first, then curl_cffi HTML, then Chrome."""
+        if self._api_enabled and not target.is_cinema and target.event_code:
+            try:
+                api_session = self._get_api_session()
+                api_result = self._check_movie_api(target, api_session)
+                if api_result is not None:
+                    self._curl_consecutive_failures = 0
+                    return api_result
+                logger.info(
+                    f"🔄 BMS API check returned no result for {target.slug or target.url}; falling back to HTML/Chrome..."
+                )
+            except Exception as e:
+                logger.info(
+                    f"🔄 BMS API error ({e}) for {target.slug or target.url}; falling back to HTML/Chrome..."
+                )
+
         if CURL_CFFI_AVAILABLE and self._curl_enabled:
             if self._curl_cooldown_remaining > 0:
                 self._curl_cooldown_remaining -= 1
