@@ -41,7 +41,7 @@ except ImportError:
     curl_requests = None
 
 try:
-    from .config import TargetItem, TheatreTarget, config
+    from .config import TargetItem, TheatreTarget, config, format_target_date
     from .bms_api import (
         BMS_API_URL,
         build_api_headers,
@@ -50,7 +50,7 @@ try:
         resolve_bms_region,
     )
 except ImportError:
-    from config import TargetItem, TheatreTarget, config
+    from config import TargetItem, TheatreTarget, config, format_target_date
     from bms_api import (
         BMS_API_URL,
         build_api_headers,
@@ -957,19 +957,20 @@ class BMSChecker:
             "engine": "bms_api",
         }
 
+        date_note = f" for {format_target_date(target.target_date)}" if target.target_date else ""
+
         if target.target_theatres:
             if matched_theatres:
                 return CheckResult(
                     is_open=True,
                     movie_name=movie_name,
                     city=city_name,
-                    status_text=f"🎟️ BOOKINGS OPEN in {city_name} at target theatre: {', '.join(matched_theatres)}! [⚡ bms_api]",
+                    status_text=f"🎟️ BOOKINGS OPEN in {city_name}{date_note} at target theatre: {', '.join(matched_theatres)}! [⚡ bms_api]",
                     booking_url=booking_url,
                     theatres_found=theatres_found,
                     matched_theatres=matched_theatres,
                     details=details,
                 )
-            date_note = f" for {target.target_date}" if target.target_date else ""
             listed = ", ".join(theatres_found[:3]) if theatres_found else "none yet"
             return CheckResult(
                 is_open=False,
@@ -990,14 +991,13 @@ class BMSChecker:
                 is_open=True,
                 movie_name=movie_name,
                 city=city_name,
-                status_text=f"🎟️ BOOKINGS OPEN in {city_name}! ({len(theatres_found)} theatre(s) listed) [⚡ bms_api]",
+                status_text=f"🎟️ BOOKINGS OPEN in {city_name}{date_note}! ({len(theatres_found)} theatre(s) listed) [⚡ bms_api]",
                 booking_url=booking_url,
                 theatres_found=theatres_found,
                 matched_theatres=[],
                 details=details,
             )
 
-        date_note = f" for {target.target_date}" if target.target_date else ""
         return CheckResult(
             is_open=False,
             movie_name=movie_name,

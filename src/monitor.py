@@ -17,11 +17,11 @@ import time
 from typing import Dict, List, Optional
 
 try:
-    from .config import TargetItem, config, load_targets_from_file_or_env, BOOKINGS_LOG_FILE, MONITOR_LOG_FILE, IST_TIMEZONE, now_ist
+    from .config import TargetItem, config, load_targets_from_file_or_env, BOOKINGS_LOG_FILE, MONITOR_LOG_FILE, IST_TIMEZONE, now_ist, format_target_date
     from .checker import BMSChecker, CheckResult
     from .notifier import dispatch_alerts
 except ImportError:
-    from config import TargetItem, config, load_targets_from_file_or_env, BOOKINGS_LOG_FILE, MONITOR_LOG_FILE, IST_TIMEZONE, now_ist
+    from config import TargetItem, config, load_targets_from_file_or_env, BOOKINGS_LOG_FILE, MONITOR_LOG_FILE, IST_TIMEZONE, now_ist, format_target_date
     from checker import BMSChecker, CheckResult
     from notifier import dispatch_alerts
 
@@ -107,7 +107,7 @@ def print_banner(targets: List[TargetItem]):
     for idx, t in enumerate(targets, 1):
         th_info = f" | 🏛️ {t.theatres_display}" if t.target_theatres else " | 🏛️ ANY Theatre"
         city_info = f" | 📍 {t.city}" if t.city else ""
-        date_info = f" | 📅 {t.target_date}" if t.target_date else ""
+        date_info = f" | 📅 {format_target_date(t.target_date)}" if t.target_date else ""
         print(f"  {idx}. [{t.slug or 'Direct URL'}]{city_info}{date_info}{th_info}")
         print(f"     🔗 {t.url}")
     print("-" * 68)
@@ -190,7 +190,10 @@ def monitor_loop(
 
         try:
             for idx, target in enumerate(targets, 1):
-                print(f"Checking [{idx}/{len(targets)}]: {target.city or 'Target'} -> {target.slug or target.url}")
+                formatted_date = format_target_date(target.target_date)
+                date_tag = f" | 📅 {formatted_date}" if formatted_date else ""
+                date_log = f" for {formatted_date}" if formatted_date else ""
+                print(f"Checking [{idx}/{len(targets)}]: {target.city or 'Target'}{date_tag} -> {target.slug or target.url}")
                 res: CheckResult = checker.check_target(
                     target,
                     driver=_ACTIVE_DRIVER,
@@ -198,11 +201,11 @@ def monitor_loop(
                 )
 
                 if res.raw_error:
-                    logger.warning(f"⚠️ {res.movie_name} ({res.city}): {res.status_text}")
+                    logger.warning(f"⚠️ {res.movie_name} ({res.city}{date_tag}): {res.status_text}")
                     if "timed out" in str(res.raw_error).lower() or "disconnected" in str(res.raw_error).lower():
                         cycle_has_error = True
                 else:
-                    logger.info(f"[{res.city}] {res.movie_name} -> {res.status_text}")
+                    logger.info(f"[{res.city}{date_tag}] {res.movie_name} -> {res.status_text}")
                     if res.matched_theatres:
                         logger.info(f"🏛️ Matched: {', '.join(res.matched_theatres)}")
 
@@ -216,13 +219,13 @@ def monitor_loop(
                         theatre_log = f" at {', '.join(res.matched_theatres)}" if res.matched_theatres else ""
 
                         logger.info("🚨" * 20)
-                        logger.info(f"🎉 BOOKING IS OPEN: {res.movie_name} in {res.city}{theatre_log}! 🎉")
+                        logger.info(f"🎉 BOOKING IS OPEN: {res.movie_name} in {res.city}{date_log}{theatre_log}! 🎉")
                         logger.info("🚨" * 20)
 
                         # Write to logs/booking_opened.txt
                         with open(BOOKINGS_LOG_FILE, "a", encoding="utf-8") as f:
                             f.write(
-                                f"[{now_str}] {res.movie_name} ({res.city}){theatre_log}\n"
+                                f"[{now_str}] {res.movie_name} ({res.city}){date_log}{theatre_log}\n"
                                 f"URL: {res.booking_url}\n\n"
                             )
 
@@ -237,6 +240,7 @@ def monitor_loop(
                             extra_info=extra_info,
                             theatres=res.matched_theatres,
                             preview_url=target.url,
+                            target_date=target.target_date,
                         )
 
             # Unload heavy page from Chrome memory while idle if browser was active
@@ -300,7 +304,8 @@ def main():
             city=city,
             booking_url=target.url if target else "https://in.bookmyshow.com",
             extra_info="Simulation test of FRIDAY alert dispatchers.",
-            theatres=theatres
+            theatres=theatres,
+            target_date=target.target_date if target else "",
         )
         return
 

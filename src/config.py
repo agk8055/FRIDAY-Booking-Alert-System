@@ -17,6 +17,20 @@ def now_ist() -> datetime.datetime:
     """Return the current date and time in Indian Standard Time (UTC+05:30)."""
     return datetime.datetime.now(IST_TIMEZONE)
 
+
+def format_target_date(target_date: str) -> str:
+    """Format a YYYYMMDD date string into a readable label like '18 Dec 2026'."""
+    raw = str(target_date or "").strip()
+    if not raw:
+        return ""
+    if re.fullmatch(r"\d{8}", raw):
+        try:
+            formatted = datetime.datetime.strptime(raw, "%Y%m%d").strftime("%d %b %Y")
+            return formatted.lstrip("0")
+        except ValueError:
+            return raw
+    return raw
+
 # Base paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 ENV_FILE = PROJECT_ROOT / ".env"

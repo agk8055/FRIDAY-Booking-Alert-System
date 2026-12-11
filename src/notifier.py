@@ -14,9 +14,9 @@ from typing import List, Optional
 import requests
 
 try:
-    from .config import config
+    from .config import config, format_target_date
 except ImportError:
-    from config import config
+    from config import config, format_target_date
 
 logger = logging.getLogger("BMSMonitor")
 _telegram_session = requests.Session()
@@ -90,6 +90,7 @@ def format_telegram_alert(
     booking_url: str,
     extra_info: str = "",
     theatres: Optional[List[str]] = None,
+    target_date: str = "",
 ) -> tuple[str, Optional[dict]]:
     """Builds an escaped HTML Telegram alert and optional inline CTA button."""
     safe_movie = html.escape(movie_name or "", quote=True)
@@ -97,6 +98,10 @@ def format_telegram_alert(
 
     if city:
         lines.append(f"📍 <b>City:</b> {html.escape(city, quote=True)}")
+
+    formatted_date = format_target_date(target_date)
+    if formatted_date:
+        lines.append(f"📅 <b>Date:</b> {html.escape(formatted_date, quote=True)}")
 
     if theatres:
         safe_theatres = [html.escape(t, quote=True) for t in theatres if t]
@@ -242,14 +247,17 @@ def dispatch_alerts(
     extra_info: str = "",
     theatres: Optional[List[str]] = None,
     preview_url: Optional[str] = None,
+    target_date: str = "",
 ):
-    """Dispatches notifications across all enabled channels with city and theatre details."""
+    """Dispatches notifications across all enabled channels with city, date, and theatre details."""
     theatre_str = f" at {', '.join(theatres)}" if theatres else ""
     city_str = f" ({city})" if city else ""
-    title = f"🎟️ BOOKING OPEN: {movie_name}{theatre_str}{city_str}!"
+    formatted_date = format_target_date(target_date)
+    date_str = f" for {formatted_date}" if formatted_date else ""
+    title = f"🎟️ BOOKING OPEN: {movie_name}{date_str}{theatre_str}{city_str}!"
 
     logger.info("==========================================")
-    logger.info(f"🔔 TRIGGERING ALERTS: {movie_name} in {city}{theatre_str}")
+    logger.info(f"🔔 TRIGGERING ALERTS: {movie_name} in {city}{date_str}{theatre_str}")
     logger.info("==========================================")
 
     # 1. Desktop Sound Alert
@@ -260,7 +268,7 @@ def dispatch_alerts(
     if config.windows_toast:
         send_windows_toast(
             title=f"BookMyShow: {movie_name} ({city})",
-            message=f"Bookings OPEN{theatre_str}! Click to book: {booking_url}"
+            message=f"Bookings OPEN{date_str}{theatre_str}! Click to book: {booking_url}"
         )
 
     # 3. Open in Browser
@@ -275,6 +283,7 @@ def dispatch_alerts(
             booking_url=booking_url,
             extra_info=extra_info,
             theatres=theatres,
+            target_date=target_date,
         )
         send_telegram(
             tg_text,
@@ -288,8 +297,8 @@ def dispatch_alerts(
     if config.discord_enabled:
         send_discord(
             webhook_url=config.discord_webhook_url,
-            title=f"🎟️ Bookings OPEN: {movie_name}{theatre_str}{city_str}",
-            description=f"Tickets are now available! [Click here to book on BookMyShow]({booking_url})\n\n{extra_info}",
+            title=f"🎟️ Bookings OPEN: {movie_name}{date_str}{theatre_str}{city_str}",
+            description=f"Tickets are now available{date_str}! [Click here to book on BookMyShow]({booking_url})\n\n{extra_info}",
             url=booking_url
         )
 
@@ -298,12 +307,13 @@ def dispatch_alerts(
         email_body = f"""
         <h2>🎟️ Bookings are OPEN for {movie_name}!</h2>
         <p>City: {city}</p>
+        {'<p>Date: ' + formatted_date + '</p>' if formatted_date else ''}
         {'<p>Theatre: ' + ', '.join(theatres) + '</p>' if theatres else ''}
         <p>Book tickets directly here: <a href="{booking_url}">{booking_url}</a></p>
         <p>{extra_info}</p>
         """
         send_email(
-            subject=f"🚨 BookMyShow Alert: {movie_name} in {city} is OPEN!",
+            subject=f"🚨 BookMyShow Alert: {movie_name} in {city}{date_str} is OPEN!",
             body=email_body,
             config_obj=config
         )
@@ -314,6 +324,7 @@ def dispatch_alerts(
             "event": "booking_open",
             "movie": movie_name,
             "city": city,
+            "target_date": target_date,
             "theatres": theatres or [],
             "url": booking_url,
             "extra_info": extra_info
