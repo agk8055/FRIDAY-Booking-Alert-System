@@ -235,7 +235,8 @@ def monitor_loop(
                             city=res.city,
                             booking_url=res.booking_url,
                             extra_info=extra_info,
-                            theatres=res.matched_theatres
+                            theatres=res.matched_theatres,
+                            preview_url=target.url,
                         )
 
             # Unload heavy page from Chrome memory while idle if browser was active

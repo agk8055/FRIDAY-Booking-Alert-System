@@ -1,4 +1,5 @@
 import base64
+import html
 import logging
 import os
 import subprocess
@@ -18,6 +19,7 @@ except ImportError:
     from config import config
 
 logger = logging.getLogger("BMSMonitor")
+_telegram_session = requests.Session()
 
 
 def play_sound_alert(repeat_count: int = 5):
@@ -82,7 +84,51 @@ def open_in_browser(url: str):
         logger.error(f"Failed to open browser: {e}")
 
 
-def send_telegram(message: str, bot_token: str, chat_id: str):
+def format_telegram_alert(
+    movie_name: str,
+    city: str,
+    booking_url: str,
+    extra_info: str = "",
+    theatres: Optional[List[str]] = None,
+) -> tuple[str, Optional[dict]]:
+    """Builds an escaped HTML Telegram alert and optional inline CTA button."""
+    safe_movie = html.escape(movie_name or "", quote=True)
+    lines = ["🚨 <b>BOOKING IS OPEN!</b>", "", f"🎬 <b>Movie:</b> {safe_movie}"]
+
+    if city:
+        lines.append(f"📍 <b>City:</b> {html.escape(city, quote=True)}")
+
+    if theatres:
+        safe_theatres = [html.escape(t, quote=True) for t in theatres if t]
+        if len(safe_theatres) == 1:
+            lines.append(f"🏛️ <b>Theatre:</b> {safe_theatres[0]}")
+        elif safe_theatres:
+            lines.append("🏛️ <b>Theatres:</b>")
+            lines.extend(f"  • {t}" for t in safe_theatres)
+
+    reply_markup: Optional[dict] = None
+    if booking_url and booking_url.startswith(("http://", "https://")):
+        reply_markup = {
+            "inline_keyboard": [[{"text": "🎟️ Book Tickets Now", "url": booking_url}]]
+        }
+    elif booking_url:
+        safe_url = html.escape(booking_url, quote=True)
+        lines.append(f'🎟️ <b>Book Now:</b> <a href="{safe_url}">Click here to Book Tickets</a>')
+
+    if extra_info:
+        lines.append("")
+        lines.append(f"<blockquote>ℹ️ {html.escape(extra_info, quote=True)}</blockquote>")
+
+    return "\n".join(lines), reply_markup
+
+
+def send_telegram(
+    message: str,
+    bot_token: str,
+    chat_id: str,
+    reply_markup: Optional[dict] = None,
+    link_preview_url: Optional[str] = None,
+):
     """Sends a Telegram notification to the given chat ID with retry."""
     if not bot_token or not chat_id:
         logger.warning("Telegram enabled but bot_token or chat_id is missing.")
@@ -93,13 +139,21 @@ def send_telegram(message: str, bot_token: str, chat_id: str):
         "chat_id": chat_id,
         "text": message,
         "parse_mode": "HTML",
-        "disable_web_page_preview": False
     }
-    
-    session = requests.Session()
+    if link_preview_url and link_preview_url.startswith(("http://", "https://")):
+        payload["link_preview_options"] = {
+            "is_disabled": False,
+            "url": link_preview_url,
+            "prefer_large_media": True,
+        }
+    else:
+        payload["disable_web_page_preview"] = False
+    if reply_markup:
+        payload["reply_markup"] = reply_markup
+
     for attempt in range(1, 4):
         try:
-            response = session.post(url, json=payload, timeout=12)
+            response = _telegram_session.post(url, json=payload, timeout=12)
             if response.status_code == 200:
                 logger.info("Telegram notification sent successfully.")
                 return True
@@ -109,7 +163,7 @@ def send_telegram(message: str, bot_token: str, chat_id: str):
         except Exception as e:
             logger.warning(f"Telegram send attempt {attempt} failed: {e}")
             time.sleep(1)
-            
+
     logger.error("Failed to send Telegram message after 3 attempts.")
     return False
 
@@ -186,7 +240,8 @@ def dispatch_alerts(
     city: str,
     booking_url: str,
     extra_info: str = "",
-    theatres: Optional[List[str]] = None
+    theatres: Optional[List[str]] = None,
+    preview_url: Optional[str] = None,
 ):
     """Dispatches notifications across all enabled channels with city and theatre details."""
     theatre_str = f" at {', '.join(theatres)}" if theatres else ""
@@ -214,16 +269,20 @@ def dispatch_alerts(
 
     # 4. Telegram Alert
     if config.telegram_enabled:
-        theatre_html = f"\n🏛️ <b>Theatre:</b> {', '.join(theatres)}" if theatres else ""
-        city_html = f"\n📍 <b>City:</b> {city}" if city else ""
-        tg_text = (
-            f"🚨 <b>BOOKING IS OPEN!</b> 🚨\n\n"
-            f"🎬 <b>Movie:</b> {movie_name}{city_html}{theatre_html}\n"
-            f"🎟️ <b>Book Now:</b> <a href=\"{booking_url}\">Click here to Book Tickets</a>\n"
+        tg_text, reply_markup = format_telegram_alert(
+            movie_name=movie_name,
+            city=city,
+            booking_url=booking_url,
+            extra_info=extra_info,
+            theatres=theatres,
         )
-        if extra_info:
-            tg_text += f"\nℹ️ <i>{extra_info}</i>"
-        send_telegram(tg_text, config.telegram_bot_token, config.telegram_chat_id)
+        send_telegram(
+            tg_text,
+            config.telegram_bot_token,
+            config.telegram_chat_id,
+            reply_markup=reply_markup,
+            link_preview_url=preview_url or booking_url,
+        )
 
     # 5. Discord Alert
     if config.discord_enabled:

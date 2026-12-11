@@ -12,6 +12,7 @@ if str(_SRC_DIR) not in sys.path:
 
 from src.notifier import (
     dispatch_alerts,
+    format_telegram_alert,
     open_in_browser,
     play_sound_alert,
     send_discord,
@@ -23,6 +24,7 @@ from src.notifier import (
 
 __all__ = [
     "dispatch_alerts",
+    "format_telegram_alert",
     "play_sound_alert",
     "send_windows_toast",
     "open_in_browser",
