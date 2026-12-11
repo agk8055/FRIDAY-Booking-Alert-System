@@ -1,3 +1,4 @@
+import datetime
 import json
 import os
 import re
@@ -8,6 +9,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import List
 from dotenv import load_dotenv
+
+IST_TIMEZONE = datetime.timezone(datetime.timedelta(hours=5, minutes=30), name="IST")
+
+
+def now_ist() -> datetime.datetime:
+    """Return the current date and time in Indian Standard Time (UTC+05:30)."""
+    return datetime.datetime.now(IST_TIMEZONE)
 
 # Base paths
 PROJECT_ROOT = Path(__file__).resolve().parent.parent

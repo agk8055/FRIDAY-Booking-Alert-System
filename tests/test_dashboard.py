@@ -299,6 +299,7 @@ class TestDashboardServerAndAPI(unittest.TestCase):
             s = json.loads(raw)
             self.assertTrue(s["running"])
             self.assertIsNotNone(s["started_at"])
+            self.assertTrue(s["started_at"].endswith("+05:30"))
 
             status, _, raw = self._request("POST", "/api/monitor/stop", {})
             self.assertEqual(status, 200)

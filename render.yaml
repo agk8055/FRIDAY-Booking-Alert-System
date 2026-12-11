@@ -5,6 +5,8 @@ services:
     plan: free
     healthCheckPath: /health
     envVars:
+      - key: TZ
+        value: "Asia/Kolkata"
       - key: USE_CURL_CFFI
         value: "true"
       - key: CURL_IMPERSONATE

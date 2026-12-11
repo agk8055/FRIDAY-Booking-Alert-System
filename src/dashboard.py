@@ -32,6 +32,7 @@ try:
         TargetItem,
         TheatreTarget,
         config,
+        now_ist,
         parse_theatres,
         update_check_interval,
     )
@@ -45,6 +46,7 @@ except ImportError:
         TargetItem,
         TheatreTarget,
         config,
+        now_ist,
         parse_theatres,
         update_check_interval,
     )
@@ -76,7 +78,7 @@ class MonitorManager:
             self._in_process_running = True
             self._pause_event = pause_event
             self._wake_event = wake_event
-            self._started_at = datetime.datetime.now().isoformat(timespec="seconds")
+            self._started_at = now_ist().isoformat(timespec="seconds")
 
     def _creation_flags(self) -> int:
         if sys.platform == "win32":
@@ -135,7 +137,7 @@ class MonitorManager:
                     self._pause_event.clear()
                 if self._wake_event is not None:
                     self._wake_event.set()
-                self._started_at = datetime.datetime.now().isoformat(timespec="seconds")
+                self._started_at = now_ist().isoformat(timespec="seconds")
                 return {"ok": True, "message": "Monitor resumed.", "pid": os.getpid()}
 
             if self._process is not None and self._process.poll() is None:
@@ -149,7 +151,7 @@ class MonitorManager:
                 stderr=subprocess.DEVNULL,
                 creationflags=self._creation_flags(),
             )
-            self._started_at = datetime.datetime.now().isoformat(timespec="seconds")
+            self._started_at = now_ist().isoformat(timespec="seconds")
             return {"ok": True, "message": "Monitor started.", "pid": self._process.pid}
 
     def stop(self) -> Dict[str, Any]:

@@ -17,15 +17,22 @@ import time
 from typing import Dict, List, Optional
 
 try:
-    from .config import TargetItem, config, load_targets_from_file_or_env, BOOKINGS_LOG_FILE, MONITOR_LOG_FILE
+    from .config import TargetItem, config, load_targets_from_file_or_env, BOOKINGS_LOG_FILE, MONITOR_LOG_FILE, IST_TIMEZONE, now_ist
     from .checker import BMSChecker, CheckResult
     from .notifier import dispatch_alerts
 except ImportError:
-    from config import TargetItem, config, load_targets_from_file_or_env, BOOKINGS_LOG_FILE, MONITOR_LOG_FILE
+    from config import TargetItem, config, load_targets_from_file_or_env, BOOKINGS_LOG_FILE, MONITOR_LOG_FILE, IST_TIMEZONE, now_ist
     from checker import BMSChecker, CheckResult
     from notifier import dispatch_alerts
 
-# Configure logging to console and to logs/monitor.log
+
+def _ist_time_converter(secs=None):
+    if secs is None:
+        return now_ist().timetuple()
+    return datetime.datetime.fromtimestamp(secs, tz=IST_TIMEZONE).timetuple()
+
+
+# Configure logging to console and to logs/monitor.log (always in IST)
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
@@ -34,6 +41,9 @@ logging.basicConfig(
         logging.FileHandler(MONITOR_LOG_FILE, encoding="utf-8")
     ]
 )
+for _handler in logging.getLogger().handlers:
+    if _handler.formatter is not None:
+        _handler.formatter.converter = _ist_time_converter
 logger = logging.getLogger("BMSMonitor")
 
 # Global reference for clean shutdown
@@ -81,7 +91,7 @@ def calculate_sleep_interval(base_interval: int) -> int:
     """Calculates sleep time with adaptive night polling and jitter to avoid robotic request cadences."""
     effective = base_interval
     if config.adaptive_polling:
-        now_hour = datetime.datetime.now().hour
+        now_hour = now_ist().hour
         if 0 <= now_hour < 7:
             effective = max(base_interval * 4, 300)
             logger.info(f"🌙 Off-peak night hours (00:00 - 07:00): Adaptive interval set to {effective}s.")
@@ -148,7 +158,7 @@ def monitor_loop(
             interval = config.reload_check_interval()
 
         check_cycle += 1
-        now_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        now_str = now_ist().strftime("%Y-%m-%d %H:%M:%S IST")
         print(f"\n[{now_str}] --- Cycle #{check_cycle}: Checking {len(targets)} Target(s) ---")
 
         if not targets:

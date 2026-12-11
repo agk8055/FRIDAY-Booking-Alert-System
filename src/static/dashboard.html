@@ -366,7 +366,11 @@
       if (!isoStr) return "";
       const dt = new Date(isoStr);
       if (Number.isNaN(dt.getTime())) return isoStr;
-      return dt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      return dt.toLocaleTimeString("en-IN", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: "Asia/Kolkata",
+      });
     }
 
     async function api(path, method = "GET", body = null) {
